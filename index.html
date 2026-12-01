@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pro CV Studio &mdash; Live Resume Builder</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Top Navigation Bar (hidden in PDF export) -->
+  <header class="topbar no-print">
+    <div class="brand">
+      <div class="brand-badge" aria-hidden="true">MR</div>
+      <div>
+        <h1>Pro CV Studio</h1>
+        <p class="brand-sub">Real-time ATS-friendly resume builder</p>
+      </div>
+    </div>
+
+    <div class="toolbar-actions">
+      <div class="color-picker" aria-label="Resume accent color">
+        <span class="toolbar-label">CV Accent</span>
+        <button type="button" class="swatch active" data-color="#d97706" style="--swatch:#d97706" title="Luxury Gold"></button>
+        <button type="button" class="swatch" data-color="#2563eb" style="--swatch:#2563eb" title="Royal Blue"></button>
+        <button type="button" class="swatch" data-color="#059669" style="--swatch:#059669" title="Emerald"></button>
+        <button type="button" class="swatch" data-color="#111827" style="--swatch:#111827" title="Classic Black"></button>
+      </div>
+
+      <div class="action-buttons">
+        <button type="button" id="sampleBtn" class="btn btn-secondary">Load Sample</button>
+        <button type="button" id="resetBtn" class="btn btn-ghost">Reset</button>
+        <button type="button" id="downloadBtn" class="btn btn-primary">Download PDF</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Mobile App-Style Tab Bar (visible only on mobile/tablet) -->
+  <nav class="mobile-tabs no-print" aria-label="Switch view">
+    <button type="button" class="mobile-tab active" data-view="editor">
+      <span>1. Edit Details</span>
+    </button>
+    <button type="button" class="mobile-tab" data-view="preview">
+      <span>2. Live Preview</span>
+    </button>
+  </nav>
+
+  <!-- Main Split-Screen Workspace -->
+  <main class="workspace" data-active-view="editor">
+    <!-- Left Column: Editor Form -->
+    <section class="editor-panel no-print" aria-label="Resume editor">
+      <form id="resumeForm" autocomplete="off">
+        <!-- Personal Information -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Personal Information</h2>
+              <p class="card-desc">Your core contact details shown at the top</p>
+            </div>
+            <span class="status-pill" id="saveStatus">Auto-saved</span>
+          </div>
+
+          <div class="grid-2">
+            <label class="field">
+              <span>Full Name</span>
+              <input type="text" data-field="fullName" placeholder="e.g. Muhammad Rashid" />
+            </label>
+            <label class="field">
+              <span>Job Title / Role</span>
+              <input type="text" data-field="jobTitle" placeholder="e.g. Frontend Web Developer" />
+            </label>
+            <label class="field">
+              <span>Email Address</span>
+              <input type="email" data-field="email" placeholder="e.g. name@example.com" />
+            </label>
+            <label class="field">
+              <span>Phone Number</span>
+              <input type="tel" data-field="phone" placeholder="e.g. +92 300 1234567" />
+            </label>
+            <label class="field">
+              <span>City / Country</span>
+              <input type="text" data-field="location" placeholder="e.g. Lahore, Pakistan" />
+            </label>
+            <label class="field">
+              <span>Portfolio / LinkedIn</span>
+              <input type="text" data-field="website" placeholder="e.g. linkedin.com/in/username" />
+            </label>
+          </div>
+
+          <label class="field">
+            <span>Professional Summary</span>
+            <textarea rows="3" data-field="summary" placeholder="Write 2-3 crisp lines highlighting your experience, strengths, and career focus..."></textarea>
+          </label>
+
+          <div class="photo-row">
+            <label class="btn btn-secondary btn-sm file-label">
+              Upload Photo (Optional)
+              <input type="file" id="photoInput" accept="image/*" hidden />
+            </label>
+            <button type="button" id="removePhotoBtn" class="btn btn-ghost btn-sm" hidden>Remove Photo</button>
+          </div>
+        </div>
+
+        <!-- Experience Section -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Work Experience</h2>
+              <p class="card-desc">Jobs, internships, or freelance roles</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" data-add="experience">+ Add</button>
+          </div>
+          <div id="experienceList" class="dynamic-list"></div>
+        </div>
+
+        <!-- Projects Section -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Projects</h2>
+              <p class="card-desc">Key work or portfolio builds</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" data-add="projects">+ Add</button>
+          </div>
+          <div id="projectsList" class="dynamic-list"></div>
+        </div>
+
+        <!-- Education Section -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Education</h2>
+              <p class="card-desc">Degrees, diplomas, or certifications</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" data-add="education">+ Add</button>
+          </div>
+          <div id="educationList" class="dynamic-list"></div>
+        </div>
+
+        <!-- Skills Section -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Skills</h2>
+              <p class="card-desc">Separate each skill with a comma</p>
+            </div>
+          </div>
+          <label class="field">
+            <span>Technical &amp; Soft Skills</span>
+            <input type="text" data-field="skills" placeholder="e.g. HTML5, CSS3, JavaScript, Responsive Design, Git" />
+          </label>
+        </div>
+      </form>
+    </section>
+
+    <!-- Right Column: Live A4 Resume Preview -->
+    <section class="preview-panel" aria-label="Live resume preview">
+      <div class="preview-meta no-print">
+        <span class="preview-badge"><span class="pulse-dot"></span> Live A4 Preview</span>
+        <span class="preview-tip">Ready for PDF export</span>
+      </div>
+
+      <div class="preview-wrapper">
+        <article id="resumeSheet" class="resume-sheet">
+          <!-- Resume Header -->
+          <div class="cv-header">
+            <div class="cv-identity">
+              <h2 id="previewName">Your Name</h2>
+              <p id="previewTitle" class="cv-role">Your Job Title</p>
+              <div id="previewContacts" class="cv-contacts"></div>
+            </div>
+            <img id="previewPhoto" class="cv-photo" alt="Profile photo" hidden />
+          </div>
+
+          <!-- Summary -->
+          <section id="previewSummarySection" class="cv-section" hidden>
+            <h3 class="cv-section-title">Profile Summary</h3>
+            <p id="previewSummary" class="cv-text"></p>
+          </section>
+
+          <!-- Experience -->
+          <section id="previewExperienceSection" class="cv-section" hidden>
+            <h3 class="cv-section-title">Work Experience</h3>
+            <div id="previewExperience" class="cv-entries"></div>
+          </section>
+
+          <!-- Projects -->
+          <section id="previewProjectsSection" class="cv-section" hidden>
+            <h3 class="cv-section-title">Projects</h3>
+            <div id="previewProjects" class="cv-entries"></div>
+          </section>
+
+          <!-- Education -->
+          <section id="previewEducationSection" class="cv-section" hidden>
+            <h3 class="cv-section-title">Education</h3>
+            <div id="previewEducation" class="cv-entries"></div>
+          </section>
+
+          <!-- Skills -->
+          <section id="previewSkillsSection" class="cv-section" hidden>
+            <h3 class="cv-section-title">Skills</h3>
+            <ul id="previewSkills" class="cv-skills"></ul>
+          </section>
+
+          <!-- Empty State Hint -->
+          <p id="emptyHint" class="empty-hint">
+            Start typing in <strong>Edit Details</strong> &mdash; or tap <strong>Load Sample</strong> to preview a complete resume.
+          </p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <!-- Mobile Sticky Bottom Action Bar -->
+  <div class="mobile-bottom-bar no-print">
+    <button type="button" id="mobileSampleBtn" class="btn btn-secondary">Load Sample</button>
+    <button type="button" id="mobileDownloadBtn" class="btn btn-primary">Download PDF</button>
+  </div>
+
+  <!-- Professional Footer Credit (hidden when printing PDF) -->
+  <footer class="site-footer no-print">
+    <div class="footer-inner">
+      <p class="footer-credit">
+        Designed &amp; Developed by <strong>Muhammad Rashid</strong>
+      </p>
+      <p class="footer-contact">
+        Contact:
+        <a href="mailto:muhammadrashidkhan2260@gmail.com">muhammadrashidkhan2260@gmail.com</a>
+      </p>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
