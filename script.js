@@ -1,10 +1,13 @@
 // =========================================================
-// Configuration & Default State
+// Storage Keys & Configuration
 // =========================================================
-const STORAGE_KEY = "live_cv_builder_state_v1";
+const USERS_KEY = "pro_cv_users_v1";
+const SESSION_KEY = "pro_cv_session_v1";
+const DATA_PREFIX = "pro_cv_data_v1_";
 const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
+const VALID_TEMPLATES = ["classic", "sidebar", "minimal"];
 
-// Unified config so Experience, Projects, and Education share the same code
+// Unified config so Experience, Projects, and Education share one code path
 const SECTION_CONFIG = {
   experience: {
     listId: "experienceList",
@@ -59,12 +62,21 @@ const SECTION_CONFIG = {
   },
 };
 
-function createEmptyState() {
+let authMode = "signup";
+let currentUser = null;
+let state = createEmptyState();
+let saveStatusTimer = null;
+
+// =========================================================
+// Default & Sample CV State
+// =========================================================
+function createEmptyState(user = null) {
   return {
+    template: "classic",
     accent: "#d97706",
-    fullName: "",
+    fullName: user?.name || "",
     jobTitle: "",
-    email: "",
+    email: user?.email || "",
     phone: "",
     location: "",
     website: "",
@@ -79,10 +91,11 @@ function createEmptyState() {
 
 function createSampleState() {
   return {
-    accent: "#d97706",
-    fullName: "Muhammad Rashid",
+    template: state.template || "classic",
+    accent: state.accent || "#d97706",
+    fullName: currentUser?.name || "Muhammad Rashid",
     jobTitle: "Frontend Web Developer",
-    email: "muhammadrashidkhan2260@gmail.com",
+    email: currentUser?.email || "muhammadrashidkhan2260@gmail.com",
     phone: "+92 300 1234567",
     location: "Pakistan",
     website: "github.com/muhammadrashid",
@@ -105,7 +118,7 @@ function createSampleState() {
         subtitle: "HTML, CSS, Vanilla JavaScript",
         date: "2026",
         description:
-          "Built a mobile-friendly split-screen resume maker with real-time preview, auto-save, custom themes, and print-ready PDF export.",
+          "Built a mobile-friendly resume maker with user accounts, 3 CV templates, real-time preview, and print-ready PDF export.",
       },
     ],
     education: [
@@ -119,47 +132,213 @@ function createSampleState() {
   };
 }
 
-let state = loadState();
-let saveStatusTimer = null;
-
 // =========================================================
-// Persistence Helpers (localStorage)
+// Safe Storage & Auth Helpers
 // =========================================================
-function loadState() {
+function readJSON(key, fallback) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createEmptyState();
-    const parsed = JSON.parse(raw);
-    return { ...createEmptyState(), ...parsed };
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
   } catch {
-    return createEmptyState();
+    return fallback;
   }
+}
+
+function writeJSON(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function normalizeEmail(email) {
+  return String(email || "").trim().toLowerCase();
+}
+
+async function hashPassword(password) {
+  if (window.crypto && window.crypto.subtle) {
+    const data = new TextEncoder().encode(password);
+    const digest = await window.crypto.subtle.digest("SHA-256", data);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+  // Deterministic fallback when opened via file:// where crypto.subtle may be unavailable
+  let hash = 2166136261;
+  for (let i = 0; i < password.length; i += 1) {
+    hash ^= password.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `fb_${(hash >>> 0).toString(16)}`;
+}
+
+function loadUserCVState(user) {
+  const saved = readJSON(DATA_PREFIX + user.email, null);
+  if (!saved) {
+    const initial = createEmptyState(user);
+    writeJSON(DATA_PREFIX + user.email, initial);
+    return initial;
+  }
+  return { ...createEmptyState(user), ...saved };
 }
 
 function saveState() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    const statusEl = document.getElementById("saveStatus");
-    if (statusEl) {
-      statusEl.textContent = "Saving...";
-      clearTimeout(saveStatusTimer);
-      saveStatusTimer = setTimeout(() => {
-        statusEl.textContent = "Auto-saved";
-      }, 400);
-    }
-  } catch {
-    // Ignore storage quota errors
+  if (!currentUser) return;
+  writeJSON(DATA_PREFIX + currentUser.email, state);
+  const statusEl = document.getElementById("saveStatus");
+  if (statusEl) {
+    statusEl.textContent = "Saving...";
+    clearTimeout(saveStatusTimer);
+    saveStatusTimer = setTimeout(() => {
+      statusEl.textContent = "Auto-saved";
+    }, 400);
   }
 }
 
 // =========================================================
-// Theme, Mobile View & Static Form Sync
+// Auth UI & Logic (Sign Up / Log In / Logout)
+// =========================================================
+function showAuthMessage(text, type = "error") {
+  const box = document.getElementById("authMessage");
+  if (!text) {
+    box.hidden = true;
+    box.textContent = "";
+    box.className = "auth-message";
+    return;
+  }
+  box.textContent = text;
+  box.className = `auth-message ${type}`;
+  box.hidden = false;
+}
+
+function setAuthMode(mode) {
+  authMode = mode === "login" ? "login" : "signup";
+  const isSignup = authMode === "signup";
+
+  document.querySelectorAll(".auth-tab").forEach((tab) => {
+    const active = tab.dataset.authMode === authMode;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-selected", String(active));
+  });
+
+  document.getElementById("authNameField").hidden = !isSignup;
+  document.getElementById("authTitle").textContent = isSignup
+    ? "Create your free account"
+    : "Welcome back";
+  document.getElementById("authSubtitle").textContent = isSignup
+    ? "First time here? Sign up so your CV data saves automatically."
+    : "Log in with your email and password to open your saved CV.";
+  document.getElementById("authSubmitBtn").textContent = isSignup
+    ? "Create Account & Start"
+    : "Log In to CV Studio";
+  document.getElementById("authSwitchText").textContent = isSignup
+    ? "Already have an account?"
+    : "New here?";
+  document.getElementById("authSwitchBtn").textContent = isSignup ? "Log In" : "Sign Up";
+  document.getElementById("authPassword").setAttribute(
+    "autocomplete",
+    isSignup ? "new-password" : "current-password"
+  );
+
+  showAuthMessage("");
+}
+
+function enterApp(user) {
+  currentUser = user;
+  writeJSON(SESSION_KEY, user);
+  state = loadUserCVState(user);
+
+  document.getElementById("userDisplayName").textContent = user.name;
+  document.getElementById("userAvatar").textContent = (user.name || "U").trim().charAt(0).toUpperCase();
+
+  document.getElementById("authView").hidden = true;
+  document.getElementById("appView").hidden = false;
+
+  setMobileView("editor");
+  initUI();
+}
+
+function logout() {
+  currentUser = null;
+  try {
+    localStorage.removeItem(SESSION_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+  document.getElementById("authForm").reset();
+  setAuthMode("login");
+  document.getElementById("appView").hidden = true;
+  document.getElementById("authView").hidden = false;
+}
+
+async function handleAuthSubmit(event) {
+  event.preventDefault();
+  showAuthMessage("");
+
+  const name = document.getElementById("authName").value.trim();
+  const email = normalizeEmail(document.getElementById("authEmail").value);
+  const password = document.getElementById("authPassword").value;
+
+  if (!email || !email.includes("@") || !email.includes(".")) {
+    showAuthMessage("Please enter a valid email address.");
+    return;
+  }
+  if (password.length < 6) {
+    showAuthMessage("Password must be at least 6 characters long.");
+    return;
+  }
+
+  const users = readJSON(USERS_KEY, []);
+  const passwordHash = await hashPassword(password);
+
+  if (authMode === "signup") {
+    if (!name) {
+      showAuthMessage("Please enter your full name.");
+      return;
+    }
+    if (users.some((u) => u.email === email)) {
+      showAuthMessage("An account with this email already exists. Please Log In instead.");
+      return;
+    }
+
+    const newUser = { name, email, passwordHash, createdAt: Date.now() };
+    users.push(newUser);
+    writeJSON(USERS_KEY, users);
+    enterApp({ name, email });
+    return;
+  }
+
+  const matched = users.find((u) => u.email === email && u.passwordHash === passwordHash);
+  if (!matched) {
+    showAuthMessage("Invalid email or password. Please check and try again.");
+    return;
+  }
+
+  enterApp({ name: matched.name, email: matched.email });
+}
+
+// =========================================================
+// Theme, Template, Mobile View & Form Sync
 // =========================================================
 function applyAccent(color) {
   state.accent = color;
   document.documentElement.style.setProperty("--accent", color);
   document.querySelectorAll(".swatch").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.color === color);
+  });
+}
+
+function applyTemplate(templateName) {
+  const safeTemplate = VALID_TEMPLATES.includes(templateName) ? templateName : "classic";
+  state.template = safeTemplate;
+
+  const sheet = document.getElementById("resumeSheet");
+  sheet.className = `resume-sheet tpl-${safeTemplate}`;
+
+  document.querySelectorAll("[data-template]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.template === safeTemplate);
   });
 }
 
@@ -309,16 +488,36 @@ function renderPreviewEntries(sectionKey) {
   return nonEmptyItems.length > 0;
 }
 
+function renderSkillsTarget(listId, sectionId, skillsList) {
+  const sectionEl = document.getElementById(sectionId);
+  const listEl = document.getElementById(listId);
+  listEl.innerHTML = "";
+  sectionEl.hidden = skillsList.length === 0;
+
+  skillsList.forEach((skill) => {
+    const li = document.createElement("li");
+    li.textContent = skill;
+    listEl.appendChild(li);
+  });
+}
+
 function renderPreview() {
-  document.getElementById("previewName").textContent = state.fullName.trim() || "Your Name";
-  document.getElementById("previewTitle").textContent = state.jobTitle.trim() || "Your Job Title";
+  const displayName = state.fullName.trim() || "Your Name";
+  const displayRole = state.jobTitle.trim() || "Your Job Title";
+
+  document.getElementById("previewName").textContent = displayName;
+  document.getElementById("previewTitle").textContent = displayRole;
+  document.getElementById("previewMainName").textContent = displayName;
+  document.getElementById("previewMainTitle").textContent = displayRole;
 
   const contactsEl = document.getElementById("previewContacts");
+  const contactsWrap = document.getElementById("previewContactsWrap");
   contactsEl.innerHTML = "";
   const contactValues = [state.email, state.phone, state.location, state.website]
     .map((val) => val.trim())
     .filter(Boolean);
 
+  contactsWrap.hidden = contactValues.length === 0;
   contactValues.forEach((val) => {
     const span = document.createElement("span");
     span.textContent = val;
@@ -338,8 +537,7 @@ function renderPreview() {
   }
 
   const summaryText = state.summary.trim();
-  const summarySection = document.getElementById("previewSummarySection");
-  summarySection.hidden = !summaryText;
+  document.getElementById("previewSummarySection").hidden = !summaryText;
   document.getElementById("previewSummary").textContent = summaryText;
 
   const hasDynamicContent = Object.keys(SECTION_CONFIG)
@@ -350,16 +548,9 @@ function renderPreview() {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-  const skillsSection = document.getElementById("previewSkillsSection");
-  const skillsEl = document.getElementById("previewSkills");
-  skillsEl.innerHTML = "";
-  skillsSection.hidden = skillsList.length === 0;
 
-  skillsList.forEach((skill) => {
-    const li = document.createElement("li");
-    li.textContent = skill;
-    skillsEl.appendChild(li);
-  });
+  renderSkillsTarget("previewSkills", "previewSkillsSection", skillsList);
+  renderSkillsTarget("previewSkillsAside", "previewSkillsAsideSection", skillsList);
 
   const hasAnyContent = Boolean(
     state.fullName.trim() ||
@@ -374,7 +565,7 @@ function renderPreview() {
 }
 
 // =========================================================
-// Shared Actions (Used by Desktop & Mobile Controls)
+// Shared Actions
 // =========================================================
 function loadSampleData(switchToPreviewOnMobile = false) {
   state = createSampleState();
@@ -394,9 +585,29 @@ function exportPDF() {
 }
 
 // =========================================================
-// Event Wiring
+// Event Wiring & Startup
 // =========================================================
 function bindEvents() {
+  // Auth events
+  document.querySelectorAll(".auth-tab").forEach((tab) => {
+    tab.addEventListener("click", () => setAuthMode(tab.dataset.authMode));
+  });
+
+  document.getElementById("authSwitchBtn").addEventListener("click", () => {
+    setAuthMode(authMode === "signup" ? "login" : "signup");
+  });
+
+  document.getElementById("togglePasswordBtn").addEventListener("click", (event) => {
+    const pwInput = document.getElementById("authPassword");
+    const isHidden = pwInput.type === "password";
+    pwInput.type = isHidden ? "text" : "password";
+    event.target.textContent = isHidden ? "Hide" : "Show";
+  });
+
+  document.getElementById("authForm").addEventListener("submit", handleAuthSubmit);
+  document.getElementById("logoutBtn").addEventListener("click", logout);
+
+  // Builder events
   document.querySelectorAll("[data-field]").forEach((input) => {
     input.addEventListener("input", (event) => {
       state[event.target.dataset.field] = event.target.value;
@@ -422,10 +633,15 @@ function bindEvents() {
     });
   });
 
-  document.querySelectorAll(".mobile-tab").forEach((tab) => {
-    tab.addEventListener("click", () => {
-      setMobileView(tab.dataset.view);
+  document.querySelectorAll("[data-template]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyTemplate(btn.dataset.template);
+      saveState();
     });
+  });
+
+  document.querySelectorAll(".mobile-tab").forEach((tab) => {
+    tab.addEventListener("click", () => setMobileView(tab.dataset.view));
   });
 
   document.getElementById("photoInput").addEventListener("change", (event) => {
@@ -458,7 +674,7 @@ function bindEvents() {
 
   document.getElementById("resetBtn").addEventListener("click", () => {
     if (!confirm("Clear all resume fields?")) return;
-    state = createEmptyState();
+    state = createEmptyState(currentUser);
     saveState();
     initUI();
   });
@@ -468,12 +684,27 @@ function bindEvents() {
 }
 
 function initUI() {
+  applyTemplate(state.template);
   applyAccent(state.accent);
   syncStaticInputs();
   renderAllEditorSections();
   renderPreview();
 }
 
-// Start the app
-bindEvents();
-initUI();
+function bootstrap() {
+  bindEvents();
+  const savedSession = readJSON(SESSION_KEY, null);
+  const users = readJSON(USERS_KEY, []);
+
+  if (savedSession && savedSession.email && users.some((u) => u.email === savedSession.email)) {
+    enterApp(savedSession);
+    return;
+  }
+
+  // First-time visitor sees Sign Up; returning device with existing account sees Log In
+  setAuthMode(users.length > 0 ? "login" : "signup");
+  document.getElementById("authView").hidden = false;
+  document.getElementById("appView").hidden = true;
+}
+
+bootstrap();
